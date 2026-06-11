@@ -11,7 +11,11 @@ function getOpenAI(): OpenAI {
     if (!process.env.OPENAI_API_KEY) {
       throw new Error("OPENAI_API_KEY is not set");
     }
-    _openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    _openai = new OpenAI({
+      apiKey: process.env.OPENAI_API_KEY,
+      timeout: 30000, // fail fast instead of hanging the serverless function
+      maxRetries: 1,
+    });
   }
   return _openai;
 }
@@ -23,14 +27,25 @@ export type Summary = {
 };
 
 async function fetchArticleText(url: string): Promise<string> {
-  const res = await fetch(url, {
-    headers: { "User-Agent": BROWSER_UA },
-    redirect: "follow",
-  });
-  if (!res.ok) throw new Error(`Could not fetch article (HTTP ${res.status})`);
-  const html = await res.text();
+  // Abort a slow/hanging origin so it can't eat the whole function budget.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
 
-  const dom = new JSDOM(html, { url });
+  let html: string;
+  try {
+    const res = await fetch(url, {
+      headers: { "User-Agent": BROWSER_UA },
+      redirect: "follow",
+      signal: controller.signal,
+    });
+    if (!res.ok) throw new Error(`Could not fetch article (HTTP ${res.status})`);
+    html = await res.text();
+  } finally {
+    clearTimeout(timer);
+  }
+
+  // Cap the HTML before parsing so a huge page can't exhaust memory.
+  const dom = new JSDOM(html.slice(0, 800_000), { url });
   const article = new Readability(dom.window.document).parse();
   const text = (article?.textContent ?? "").replace(/\s+/g, " ").trim();
 
