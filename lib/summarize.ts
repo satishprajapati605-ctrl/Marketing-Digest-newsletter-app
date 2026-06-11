@@ -3,7 +3,18 @@ import { JSDOM } from "jsdom";
 import { Readability } from "@mozilla/readability";
 import { BROWSER_UA } from "./rss";
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+// Lazily create the client so a missing key surfaces as a catchable error
+// at call time (graceful message) rather than crashing the route on import.
+let _openai: OpenAI | null = null;
+function getOpenAI(): OpenAI {
+  if (!_openai) {
+    if (!process.env.OPENAI_API_KEY) {
+      throw new Error("OPENAI_API_KEY is not set");
+    }
+    _openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  }
+  return _openai;
+}
 
 export type Summary = {
   tldr: string;
@@ -33,7 +44,7 @@ async function fetchArticleText(url: string): Promise<string> {
 export async function generateSummary(url: string): Promise<Summary> {
   const content = await fetchArticleText(url);
 
-  const completion = await openai.chat.completions.create({
+  const completion = await getOpenAI().chat.completions.create({
     model: "gpt-4o-mini",
     temperature: 0.3,
     response_format: { type: "json_object" },

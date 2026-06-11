@@ -82,7 +82,12 @@ export default async function ArticlePage({
     }
   }
 
-  const related = await getRelatedArticles(article.category, id, 4);
+  let related: Article[] = [];
+  try {
+    related = await getRelatedArticles(article.category, id, 4);
+  } catch {
+    // Non-critical — the page still works without related articles.
+  }
   const categoryLabel = CATEGORY_LABELS[article.category as Category] ?? article.category;
 
   return (
