@@ -1,36 +1,73 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 📈 Marketing Digest
 
-## Getting Started
+A daily email digest of the latest PPC & SEO articles from your chosen sources.
+Every morning at **10:00 AM IST** it pulls all the RSS feeds, emails you the new
+articles grouped by category, and each headline links to an **AI-generated
+summary** (TL;DR, key points, marketer takeaways).
 
-First, run the development server:
+## Stack
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- **Next.js 16** (App Router) + TypeScript + Tailwind
+- **Neon Postgres** — stores articles + cached summaries
+- **OpenAI** (`gpt-4o-mini`) — on-click article summaries
+- **Resend** — email delivery
+- **Vercel Cron** — the 10 AM IST schedule
+
+## How it works
+
+```
+10 AM IST (Vercel Cron) → /api/cron/digest
+   → fetch all RSS feeds → store new articles in Neon
+   → pick newest un-emailed (last 24h, Mon 72h; 5/source, 30 max)
+   → email digest via Resend
+You click a headline → /article/[id]
+   → first time: fetch article → OpenAI summary → cache in Neon
+   → after that: instant from cache
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Local development
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. Copy `.env.example` to `.env.local` and fill in your keys.
+2. Install + run:
+   ```bash
+   npm install
+   npm run dev
+   ```
+3. Open http://localhost:3000 and click **“Run digest now”** to fetch feeds and
+   send a test email immediately. Click any article to see its AI summary.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Configuration
 
-## Learn More
+- **Sources:** edit [`lib/sources.ts`](lib/sources.ts) — add/remove feeds, set category.
+- **Time window / caps:** [`lib/digest.ts`](lib/digest.ts) (`PER_SOURCE_CAP`, `TOTAL_CAP`, window hours).
+- **Summary style:** the prompt in [`lib/summarize.ts`](lib/summarize.ts).
+- **Email design:** [`lib/email.ts`](lib/email.ts).
 
-To learn more about Next.js, take a look at the following resources:
+## Environment variables
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Var | Purpose |
+|-----|---------|
+| `DATABASE_URL` | Neon Postgres connection string |
+| `OPENAI_API_KEY` | OpenAI key for summaries |
+| `RESEND_API_KEY` | Resend key for sending email |
+| `DIGEST_FROM_EMAIL` | Sender (use `onboarding@resend.dev` until you verify a domain) |
+| `DIGEST_TO_EMAIL` | Your inbox |
+| `APP_URL` | Base URL for links in the email (`http://localhost:3000` locally, your Vercel URL in prod) |
+| `CRON_SECRET` | Protects `/api/cron/digest` so only Vercel can trigger it |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Deploy to Vercel
 
-## Deploy on Vercel
+1. Push this repo to GitHub and import it in Vercel.
+2. Add all env vars above in **Project → Settings → Environment Variables**
+   (set `APP_URL` to your production URL).
+3. Deploy. The schedule in [`vercel.json`](vercel.json) (`30 4 * * *` UTC =
+   10:00 AM IST) runs `/api/cron/digest` automatically. Vercel sends the
+   `CRON_SECRET` as a Bearer token.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Notes
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **White Shark Media** blocks automated feed requests (HTTP 403). The run skips
+  it gracefully and reports it under `errors`. To include it, a headless-browser
+  fetch or their newsletter would be needed.
+- To verify a sending domain (better deliverability, custom from-address), add it
+  in the Resend dashboard and update `DIGEST_FROM_EMAIL`.
